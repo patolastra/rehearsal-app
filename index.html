@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0E0E0E">
+<title>Rehearsal</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="iconos/192.png">
+<link rel="apple-touch-icon" href="iconos/192.png">
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header id="cabecera">
+  <h1>cajón<span class="cursor">_</span></h1>
+  <input id="buscar" type="search" aria-label="Buscar en el cajón" placeholder="buscar" autocomplete="off" hidden>
+  <button id="lupa" class="icono" aria-label="Buscar" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg></button>
+</header>
+<main id="cajon" aria-label="Ideas"><p id="vacio" hidden></p><ol id="ideas"></ol></main>
+<footer id="pie">
+  <div id="aviso" role="status"></div>
+  <form id="escribir">
+    <span aria-hidden="true">&gt;</span>
+    <textarea id="texto" rows="1" aria-label="Escribe una idea" autocomplete="off"></textarea>
+    <button id="guardar" class="icono" aria-label="Guardar la idea" disabled><svg viewBox="0 0 24 24"><path d="M20 5v8H5M10 8l-5 5 5 5"/></svg></button>
+  </form>
+  <div id="grabando" hidden><div id="onda-viva"></div><span id="van">0:00</span></div>
+  <div class="botones" id="acciones">
+    <button id="grabar" class="audio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>grabar</button>
+    <button id="foto" class="imagen" aria-haspopup="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>foto</button>
+  </div>
+  <div class="botones" id="acciones-grabando" hidden>
+    <button id="descartar">descartar</button>
+    <button id="listo" class="audio">guardar</button>
+  </div>
+</footer>
+<input id="camara" type="file" accept="image/*" capture="environment" hidden>
+<input id="galeria" type="file" accept="image/*" multiple hidden>
+<dialog id="visor" aria-label="Imagen"><img alt=""></dialog>
+<dialog id="editor"><form method="dialog"><label for="valor"></label><textarea id="valor"></textarea><div class="botones"><button value="no" formnovalidate>cancelar</button><button value="si" class="si">guardar</button></div></form></dialog>
+<script type="module" src="js/cajon.js"></script>
+<script type="module" src="js/anotador.js"></script>
+</body>
+</html>
