@@ -10,7 +10,7 @@ const achicar = p => p.length <= MAX_PICOS ? p : Array.from({ length: MAX_PICOS 
 });
 const redondear = p => p.map(v => Math.round(v * 1000) / 1000);
 
-/** Mide un audio que no se grabó aquí mismo (rescatado o traído como archivo). */
+/** Mide el audio ya guardado: su duración y su onda de verdad, no lo que se alcanzó a ver mientras se grababa. */
 export async function medir(archivo) {
   const c = new OfflineAudioContext(1, 1, 22050);
   const a = await c.decodeAudioData(await archivo.arrayBuffer());
@@ -24,10 +24,14 @@ export async function medir(archivo) {
 }
 
 export async function empezar({ alAvanzar, alCortarse }) {
+  // Se crea con el toque mismo: si se espera al permiso, el celular puede dejarlo dormido y la onda no se mueve.
+  const contexto = new AudioContext();
+  contexto.resume().catch(() => {});
   // Sin filtros de llamada: se comen la guitarra y los coros.
-  const micro = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  let soltar = () => {}, contexto, reloj, pantalla;
-  const apagar = () => { clearInterval(reloj); micro.getTracks().forEach(t => t.stop()); if (contexto && contexto.state !== 'closed') contexto.close(); pantalla?.release?.().catch(() => {}); soltar(); };
+  const micro = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
+    .catch(e => { contexto.close(); throw e; });
+  let soltar = () => {}, reloj, pantalla, entrada;
+  const apagar = () => { clearInterval(reloj); micro.getTracks().forEach(t => t.stop()); entrada?.disconnect(); if (contexto.state !== 'closed') contexto.close(); pantalla?.release?.().catch(() => {}); soltar(); };
   try {
     await new Promise(listo => {
       if (!navigator.locks) return listo();
@@ -41,10 +45,10 @@ export async function empezar({ alAvanzar, alCortarse }) {
       pedazos.push(e.data);
       guardados.push(guardarPedazo(id, maquina.mimeType, e.data).catch(() => {}));
     };
-    contexto = new AudioContext();
-    contexto.resume?.();
+    contexto.resume().catch(() => {});
     const oido = contexto.createAnalyser(), muestra = new Float32Array(oido.fftSize = 2048);
-    contexto.createMediaStreamSource(micro).connect(oido);
+    entrada = contexto.createMediaStreamSource(micro); // se guarda: suelta, el navegador puede apagarla
+    entrada.connect(oido);
     maquina.start(1000);
     const inicio = performance.now(), creada = Date.now();
     reloj = setInterval(() => {
@@ -88,7 +92,7 @@ export async function rescatar() {
     for (const [id, partes] of grupos) {
       const archivo = new Blob(partes.map(p => p.pedazo), { type: partes[0].tipo });
       const medidas = await medir(archivo).catch(() => ({ duracion: partes.length, picos: [] }));
-      await crearIdea('audio', { id, creada: partes[0].cuando, ...medidas }, archivo);
+      await crearIdea('audio', { id, creada: partes[0].cuando, ...medidas, medida: medidas.picos.length > 0 }, archivo);
       await borrarPedazos(id);
     }
     return grupos.size;

@@ -1,7 +1,7 @@
 // La pantalla del cajón: mostrar, escribir, grabar, sacar fotos, arrastrar, buscar y borrar.
 import { crearIdea, cambiarIdea, leerIdeas, leerArchivo, leerAjuste, guardarAjuste, recuperarApartado } from './datos.js';
 import { crearOnda } from './onda.js';
-import { bloqueSonido, pausar, soltar, siFalla } from './sonido.js';
+import { bloqueSonido, pausar, soltar, siFalla, corregir } from './sonido.js';
 import { crearDetalle } from './detalle.js';
 import { empezar, rescatar, medir } from './grabar.js';
 import { reloj, plano, cuando, crear, dibujo } from './util.js';
@@ -50,10 +50,16 @@ addEventListener('pointerdown', e => { if (menuAbierto && !menuAbierto.contains(
 addEventListener('keydown', e => { if (e.key === 'Escape') cerrarMenu(); });
 cajon.addEventListener('scroll', cerrarMenu, { passive: true });
 
-function pedir(titulo, valor) {
+function pedir(titulo, valor, corto = false) {
   const d = $('editor'), campo = $('valor');
   d.querySelector('label').textContent = titulo;
   campo.value = valor;
+  // Ctrl + Enter guarda siempre; si es de una línea, basta Enter.
+  campo.onkeydown = e => {
+    if (e.key !== 'Enter' || e.isComposing || !(e.ctrlKey || e.metaKey || (corto && !e.shiftKey))) return;
+    e.preventDefault();
+    d.close('si');
+  };
   d.returnValue = 'no';
   d.showModal();
   campo.focus();
@@ -139,7 +145,7 @@ async function guardar(idea, cambios) {
   try { await cambiarIdea(idea.id, cambios); return true; } catch (_) { avisar(NO_GUARDO); return false; }
 }
 async function cambiar(idea, campo, titulo) {
-  const v = await pedir(titulo, idea[campo]);
+  const v = await pedir(titulo, idea[campo], campo === 'nombre');
   if (v === null || v === idea[campo] || (campo === 'texto' && !v)) return;
   await guardar(idea, { [campo]: v });
   if (elegida === idea && ancha.matches) detalle.mostrar(idea);
@@ -169,7 +175,7 @@ function nueva(idea) {
 const detalle = crearDetalle($('detalle'), {
   guardar, borrar, imagen: bloqueImagen, menu: abrirMenu, tipos: () => tipos,
   async nuevoTipo() {
-    const t = (await pedir('nuevo tipo', ''))?.toLowerCase().replace(/\s+/g, ' ');
+    const t = (await pedir('nuevo tipo', '', true))?.toLowerCase().replace(/\s+/g, ' ');
     if (t && !tipos.includes(t)) await guardarTipos([...tipos, t]);
     return t;
   },
@@ -280,9 +286,22 @@ async function terminar(descartar) {
     mostrarGrabando(false);
     if (descartar) avisar('Descartada', 'deshacer', () => devolver(idea));
     else nueva(idea);
+    remedir([idea]);
   } catch (_) {
     $('listo').disabled = $('descartar').disabled = false;
     avisar(`${NO_GUARDO} Intenta de nuevo.`);
+  }
+}
+/** Mide desde el archivo las grabaciones que faltan, de a una. También repara las que quedaron sin onda. */
+async function remedir(cuales) {
+  for (const idea of cuales.filter(i => i.clase === 'audio' && !i.medida && i.duracion < 900)) {
+    try {
+      const real = await medir(await leerArchivo(idea.id));
+      const cambios = { ...real, medida: true, alGrabar: { duracion: idea.duracion, onda: Math.max(0, ...idea.picos) } };
+      Object.assign(idea, cambios);
+      corregir(idea.id, real);
+      await cambiarIdea(idea.id, cambios);
+    } catch (_) {} // se vuelve a intentar al abrir
   }
 }
 $('listo').onclick = () => terminar(false);
@@ -327,7 +346,7 @@ async function traer(archivos, conNombre) {
     if (!clase) { ajenos++; continue; }
     let datos = { nombre }, archivo = a;
     if (clase === 'imagen') archivo = await achicar(a);
-    else try { const d = await largo(a); Object.assign(datos, d > 1800 ? { duracion: d, picos: [] } : await medir(a)); } catch (_) { avisar(`No pude abrir ${a.name}.`); continue; }
+    else try { const d = await largo(a); Object.assign(datos, d > 1800 ? { duracion: d, picos: [] } : await medir(a), { medida: true }); } catch (_) { avisar(`No pude abrir ${a.name}.`); continue; }
     try { nueva(await crearIdea(clase, datos, archivo)); } catch (_) { avisar(NO_GUARDO); }
   }
   if (ajenos) avisar('Solo audios e imágenes.');
@@ -368,6 +387,12 @@ $('buscar').addEventListener('input', filtrar);
 $('buscar').addEventListener('keydown', e => { if (e.key === 'Escape') cerrarBusqueda(); });
 
 // ---------- Abrir ----------
+// Para que una anotación sobre un audio diga por qué falla, sin preguntarle nada a quien anota.
+window.anotarIdea = id => {
+  const i = ideas.find(x => x.id === id), r = n => Math.round(n * 100) / 100;
+  if (i?.clase !== 'audio') return '';
+  return `dura ${r(i.duracion)} s, onda ${r(Math.max(0, ...i.picos))}${i.alGrabar ? `, al grabar ${r(i.alGrabar.duracion)} s y onda ${r(i.alGrabar.onda)}` : ''}, ${i.medida ? 'medida' : 'sin medir'}`;
+};
 window.anotarContexto = () => grabacion ? 'Cajón, grabando' : `Cajón${$('buscar').value ? `, buscando "${$('buscar').value}"` : ''}${tipoActivo ? `, filtro ${tipoActivo}` : ''}${elegida && ancha.matches ? `, abierta ${elegida.clase} ${elegida.id}` : ''}`;
 (async () => {
   try { texto.value = localStorage.getItem(BORRADOR) || ''; } catch (_) {}
@@ -381,6 +406,7 @@ window.anotarContexto = () => grabacion ? 'Cajón, grabando' : `Cajón${$('busca
     filtrar();
     abajo();
     acomodar();
+    remedir(ideas);
     if (rescatadas) avisar('Recuperé una grabación que quedó a medias.');
   } catch (_) { avisar('No se pudo abrir el cajón. Cierra la app y ábrela de nuevo.'); }
   navigator.storage?.persist?.().catch(() => {});

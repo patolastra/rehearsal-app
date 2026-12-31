@@ -29,6 +29,12 @@ parlante.addEventListener('play', seguir);
 parlante.addEventListener('pause', pintar);
 parlante.addEventListener('ended', () => { parlante.currentTime = 0; pintar(); });
 
+/** La onda y la duración medidas del archivo reemplazan a las del momento, sin cortar lo que suena. */
+export function corregir(id, { picos, duracion }) {
+  for (const v of vistas) if (v.id === id) { v.duracion = duracion; v.onda.cambiar(picos); }
+  if (actual?.id === id && !isFinite(parlante.duration)) actual.duracion = duracion;
+  pintar();
+}
 export const pausar = () => parlante.pause();
 /** Suelta el sonido; con id, solo si es esa idea. */
 export function soltar(id) {
@@ -47,13 +53,7 @@ function cargar(id, duracion) {
     if (actual !== yo) return false;
     if (!archivo) throw new Error('sin archivo');
     await new Promise((r, mal) => { parlante.onloadedmetadata = r; parlante.onerror = mal; parlante.src = URL.createObjectURL(archivo); });
-    // Lo grabado en el navegador no trae su duración: se le obliga a calcularla para poder saltar.
-    if (!isFinite(parlante.duration)) {
-      await new Promise(r => { parlante.ondurationchange = () => { if (isFinite(parlante.duration)) r(); }; parlante.currentTime = 1e7; setTimeout(r, 1500); });
-      parlante.ondurationchange = null;
-      if (actual !== yo) return false;
-      parlante.currentTime = 0;
-    }
+    // Lo grabado en el navegador no trae su duración: vale la que se midió. No saltar al final para averiguarla, que corta el sonido.
     if (isFinite(parlante.duration)) yo.duracion = parlante.duration;
     return actual === yo;
   })();

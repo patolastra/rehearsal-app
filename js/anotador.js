@@ -5,6 +5,8 @@
 import { nuevoId, guardarAnotacion, leerAnotaciones } from './datos.js';
 
 const ESTILO = 'position:fixed;left:14px;right:14px;bottom:14px;z-index:20;max-width:420px;margin-left:auto;padding:12px;background:#0E0E0E;color:#F4F4F0;border:2px solid #F4F4F0;font-size:15px';
+let version = '';
+self.caches?.keys().then(k => { version = k.filter(n => n.startsWith('rehearsal-')).map(n => n.slice(10)).join('+'); }).catch(() => {});
 let bajo = null, caja = null, lugar = '', antes = null, senalando = null;
 const corto = (s, n) => { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const raiz = () => [...document.querySelectorAll('dialog[open]')].pop() || document.body;
@@ -27,7 +29,9 @@ function capturar(el) {
   try { const c = window.anotarContexto?.(); if (c) p.push(corto(c, 200)); } catch (_) {}
   const o = describir(el);
   if (o) p.push(o);
+  try { const d = window.anotarIdea?.(el?.closest?.('[data-id]')?.dataset.id); if (d) p.push(d); } catch (_) {}
   p.push(`pantalla ${innerWidth}×${innerHeight}`);
+  if (version) p.push(`versión ${version}`);
   return p.join(' · ');
 }
 
@@ -83,7 +87,7 @@ async function lista() {
   const fila = hacer('div', '', 'display:flex;gap:8px;margin-top:10px'), copiar = hacer('button', 'copiar todo', BOTON), no = hacer('button', 'cerrar', BOTON + ';margin-left:auto');
   copiar.disabled = !todas.length;
   copiar.onclick = async () => {
-    try { await navigator.clipboard.writeText(todas.map(a => `- ${a.texto}\n  ${a.cuando.slice(0, 16).replace('T', ' ')} · ${a.lugar}`).join('\n')); copiar.textContent = 'copiado'; }
+    try { await navigator.clipboard.writeText(todas.map(a => `- ${a.texto}\n  ${new Date(a.cuando).toLocaleString('sv-SE').slice(0, 16)} · ${a.lugar}`).join('\n')); copiar.textContent = 'copiado'; }
     catch (_) { copiar.textContent = 'no se pudo copiar'; }
   };
   no.onclick = cerrar;
