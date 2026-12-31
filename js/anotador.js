@@ -84,15 +84,34 @@ async function lista() {
     zona.append(x);
   }
   if (!todas.length) zona.textContent = 'Nada anotado.';
-  const fila = hacer('div', '', 'display:flex;gap:8px;margin-top:10px'), copiar = hacer('button', 'copiar todo', BOTON), no = hacer('button', 'cerrar', BOTON + ';margin-left:auto');
+  const fila = hacer('div', '', 'display:flex;flex-wrap:wrap;gap:8px;margin-top:10px'), copiar = hacer('button', 'copiar todo', BOTON), no = hacer('button', 'cerrar', BOTON + ';margin-left:auto');
   copiar.disabled = !todas.length;
   copiar.onclick = async () => {
     try { await navigator.clipboard.writeText(todas.map(a => `- ${a.texto}\n  ${new Date(a.cuando).toLocaleString('sv-SE').slice(0, 16)} · ${a.lugar}`).join('\n')); copiar.textContent = 'copiado'; }
     catch (_) { copiar.textContent = 'no se pudo copiar'; }
   };
   no.onclick = cerrar;
-  fila.append(copiar, no);
+  const audio = hacer('button', 'probar audio', BOTON);
+  audio.onclick = probar;
+  fila.append(copiar, audio, no);
   caja.append(zona, fila);
+}
+/** Diagnóstico del micrófono y del sonido; deja un informe para copiar. */
+async function probar() {
+  marco();
+  const zona = hacer('div', 'Preparando…', 'max-height:50vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px');
+  zona.id = 'informe';
+  caja.append(zona);
+  const mia = caja;
+  let informe;
+  try { informe = await (await import('./prueba-audio.js')).probarAudio(t => { zona.textContent = t; }); } catch (e) { informe = `No se pudo probar: ${e.message}`; }
+  if (caja !== mia) return;
+  zona.textContent = informe;
+  const fila = hacer('div', '', 'display:flex;gap:8px;margin-top:10px'), copiar = hacer('button', 'copiar informe', BOTON + ';background:#F4F4F0;color:#0E0E0E'), no = hacer('button', 'cerrar', BOTON + ';margin-left:auto');
+  copiar.onclick = async () => { try { await navigator.clipboard.writeText(informe); copiar.textContent = 'copiado'; } catch (_) { copiar.textContent = 'no se pudo copiar'; } };
+  no.onclick = cerrar;
+  fila.append(copiar, no);
+  mia.append(fila);
 }
 
 addEventListener('keydown', e => {

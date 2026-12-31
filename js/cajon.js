@@ -410,6 +410,14 @@ window.anotarContexto = () => grabacion ? 'Cajón, grabando' : `Cajón${$('busca
     if (rescatadas) avisar('Recuperé una grabación que quedó a medias.');
   } catch (_) { avisar('No se pudo abrir el cajón. Cierra la app y ábrela de nuevo.'); }
   navigator.storage?.persist?.().catch(() => {});
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    // Una versión nueva se toma sola, salvo que se esté grabando o escribiendo: entonces queda para la próxima.
+    const habia = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      const ocupado = grabacion || pidiendo || document.querySelector('dialog[open], #anotador') || document.activeElement?.matches('input, textarea');
+      if (habia && !ocupado) location.reload();
+    });
+    navigator.serviceWorker.register('sw.js').then(s => document.addEventListener('visibilitychange', () => { if (!document.hidden) s.update().catch(() => {}); })).catch(() => {});
+  }
   document.documentElement.dataset.lista = 'si';
 })();
