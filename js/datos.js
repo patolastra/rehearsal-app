@@ -1,18 +1,21 @@
 // Lo único que sabe dónde se guardan las ideas. Hoy: solo en este aparato. La nube se conecta aquí, sin tocar las pantallas.
-const BASE = 'rehearsal', VERSION = 1;
+const BASE = 'rehearsal', VERSION = 2;
 let abierta;
 
 function base() {
   return abierta ??= new Promise((bien, mal) => {
     const p = indexedDB.open(BASE, VERSION);
-    p.onupgradeneeded = () => {
+    p.onupgradeneeded = e => {
       const b = p.result;
+      if (e.oldVersion < 2) b.createObjectStore('ajustes', { keyPath: 'id' });
+      if (e.oldVersion >= 1) return;
       b.createObjectStore('ideas', { keyPath: 'id' });
       b.createObjectStore('archivos', { keyPath: 'id' });
       b.createObjectStore('pedazos', { autoIncrement: true });
       b.createObjectStore('anotaciones', { keyPath: 'id' });
     };
-    p.onsuccess = () => bien(p.result);
+    p.onsuccess = () => { p.result.onversionchange = () => { p.result.close(); abierta = null; }; bien(p.result); };
+    p.onblocked = () => { abierta = null; mal(new Error('abierta en otra ventana')); };
     p.onerror = () => { abierta = null; mal(p.error); };
   });
 }
@@ -38,9 +41,32 @@ export async function guardarIdea(idea, archivo) {
   });
   return idea;
 }
+/** Guarda una idea nueva. */
 export const crearIdea = (clase, datos, archivo) => guardarIdea({
   id: nuevoId(), clase, creada: Date.now(), borrada: null, nombre: '', texto: '', notas: '', tipos: [], ...datos,
 }, archivo);
+
+/** Cambia solo esos campos de lo que está guardado: dos cambios seguidos, o dos ventanas, no se pisan. */
+export const cambiarIdea = (id, cambios) => hacer(['ideas'], 'readwrite', i => {
+  const p = i.get(id);
+  p.onsuccess = () => { if (p.result) i.put({ ...p.result, ...cambios, cambiada: Date.now() }); };
+});
+
+// Lo que se está escribiendo queda a salvo al instante: guardar en la base toma un momento y la app puede cerrarse antes.
+const ESCRIBIENDO = 'rehearsal-escribiendo';
+export function apartar(id, cambios) { try { localStorage.setItem(ESCRIBIENDO, JSON.stringify({ id, cambios })); } catch (_) {} }
+export function soltarApartado() { try { localStorage.removeItem(ESCRIBIENDO); } catch (_) {} }
+/** Al abrir: termina de guardar lo que quedó a medio camino. */
+export async function recuperarApartado() {
+  let a;
+  try { a = JSON.parse(localStorage.getItem(ESCRIBIENDO)); } catch (_) {}
+  if (!a) return;
+  await cambiarIdea(a.id, a.cambios);
+  soltarApartado();
+}
+
+export const leerAjuste = async (id, si) => (await hacer(['ajustes'], 'readonly', a => a.get(id)))?.valor ?? si;
+export const guardarAjuste = (id, valor) => hacer(['ajustes'], 'readwrite', a => a.put({ id, valor }));
 
 export const leerIdeas = async () => (await hacer(['ideas'], 'readonly', i => i.getAll()))
   .filter(i => !i.borrada).sort((a, b) => a.creada - b.creada);

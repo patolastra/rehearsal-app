@@ -1,33 +1,18 @@
-// La pantalla del cajón: mostrar, escribir, grabar, sacar fotos, buscar y borrar.
-import { crearIdea, guardarIdea, leerIdeas, leerArchivo } from './datos.js';
+// La pantalla del cajón: mostrar, escribir, grabar, sacar fotos, arrastrar, buscar y borrar.
+import { crearIdea, cambiarIdea, leerIdeas, leerArchivo, leerAjuste, guardarAjuste, recuperarApartado } from './datos.js';
 import { crearOnda } from './onda.js';
-import { empezar, rescatar } from './grabar.js';
+import { bloqueSonido, pausar, soltar, siFalla } from './sonido.js';
+import { crearDetalle } from './detalle.js';
+import { empezar, rescatar, medir } from './grabar.js';
+import { reloj, plano, cuando, crear, dibujo } from './util.js';
 
 const $ = id => document.getElementById(id);
 const lista = $('ideas'), cajon = $('cajon'), texto = $('texto');
 const BORRADOR = 'rehearsal-borrador';
-let ideas = [];
+const ancha = matchMedia('(min-width: 900px)'); // con espacio para la idea abierta al lado
+let ideas = [], tipos = [], tipoActivo = null, elegida = null;
 
 // ---------- Ayudas ----------
-const reloj = s => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
-const plano = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-function cuando(ms) {
-  const d = new Date(ms), hoy = new Date(), dia = x => new Date(x.getFullYear(), x.getMonth(), x.getDate());
-  const hace = Math.round((dia(hoy) - dia(d)) / 864e5);
-  const fecha = hace === 0 ? 'hoy' : hace === 1 ? 'ayer' : hace > 1 && hace < 7
-    ? d.toLocaleDateString('es-CL', { weekday: 'long' })
-    : d.toLocaleDateString('es-CL', { day: 'numeric', month: 'short', ...(d.getFullYear() !== hoy.getFullYear() && { year: 'numeric' }) });
-  return `${fecha} ${d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
-}
-function crear(etiqueta, clase, contenido) {
-  const e = document.createElement(etiqueta);
-  if (clase) e.className = clase;
-  if (contenido != null) e.textContent = contenido;
-  return e;
-}
-const dibujo = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-const TOCAR = dibujo('M7 4l13 8-13 8z'), PAUSA = dibujo('M6 4h4v16H6zM14 4h4v16h-4z');
-
 let olvidar;
 function avisar(mensaje, accion, alTocar) {
   clearTimeout(olvidar);
@@ -41,6 +26,7 @@ function avisar(mensaje, accion, alTocar) {
   olvidar = setTimeout(() => $('aviso').replaceChildren(), accion ? 8000 : 5000);
 }
 const NO_GUARDO = 'No se guardó. Puede que falte espacio.';
+siFalla(() => avisar('No se pudo escuchar.'));
 
 let menuAbierto;
 function cerrarMenu() { menuAbierto?.remove(); menuAbierto = null; }
@@ -74,79 +60,7 @@ function pedir(titulo, valor) {
   return new Promise(r => d.addEventListener('close', () => r(d.returnValue === 'si' ? campo.value.trim() : null), { once: true }));
 }
 
-// ---------- Escuchar: suena una sola a la vez ----------
-const parlante = new Audio();
-let sonando = null; // { id, avanzar, boton, dura, duracion }
-const pintarBoton = (b, suena) => { b.innerHTML = suena ? PAUSA : TOCAR; b.setAttribute('aria-label', suena ? 'Pausar' : 'Escuchar'); };
-function seguir() {
-  if (!sonando) return;
-  sonando.avanzar(parlante.currentTime / sonando.duracion);
-  sonando.dura.textContent = reloj(parlante.currentTime);
-  if (!parlante.paused) requestAnimationFrame(seguir);
-}
-function soltarSonido() {
-  if (!sonando) return;
-  parlante.pause();
-  pintarBoton(sonando.boton, false);
-  sonando.avanzar(0);
-  sonando.dura.textContent = reloj(sonando.duracion);
-  URL.revokeObjectURL(parlante.src);
-  sonando = null;
-}
-parlante.onplay = () => { if (sonando) { pintarBoton(sonando.boton, true); seguir(); } };
-parlante.onpause = () => { if (sonando) pintarBoton(sonando.boton, false); };
-parlante.onended = soltarSonido;
-
-async function cargar(control) {
-  if (sonando?.id === control.id) return;
-  soltarSonido();
-  sonando = control;
-  const archivo = await leerArchivo(control.id);
-  if (!archivo) throw new Error('sin archivo');
-  if (sonando !== control) return;
-  parlante.src = URL.createObjectURL(archivo);
-  await new Promise((r, mal) => { parlante.onloadedmetadata = r; parlante.onerror = mal; });
-  // Lo grabado en el navegador no trae su duración: se le obliga a calcularla para poder saltar.
-  if (!isFinite(parlante.duration)) {
-    await new Promise(r => { parlante.ondurationchange = () => { if (isFinite(parlante.duration)) r(); }; parlante.currentTime = 1e7; setTimeout(r, 1500); });
-    parlante.ondurationchange = null;
-    parlante.currentTime = 0;
-  }
-  if (isFinite(parlante.duration)) control.duracion = parlante.duration;
-}
-const conSonido = f => async (...a) => { try { await f(...a); } catch (e) { if (e?.name !== 'AbortError') { soltarSonido(); avisar('No se pudo escuchar.'); } } };
-
 // ---------- Mostrar ----------
-function bloqueSonido(idea) {
-  const fila = crear('div', 'sonido'), boton = crear('button', 'tocar'), caja = crear('div', 'onda'), dura = crear('span', 'dura', reloj(idea.duracion));
-  pintarBoton(boton, false);
-  fila.append(boton, caja, dura);
-  const control = { id: idea.id, boton, dura, duracion: idea.duracion };
-  const listo = {};
-  const onda = crearOnda(caja, {
-    picos: idea.picos,
-    alMover: conSonido(async v => {
-      listo.quiere = v; // al arrastrar, vale lo último
-      await cargar(control);
-      if (sonando !== control || listo.quiere == null) return;
-      parlante.currentTime = listo.quiere * control.duracion;
-      listo.quiere = null;
-      seguirQuieto(control);
-    }),
-  });
-  control.avanzar = onda.avanzar;
-  boton.onclick = conSonido(async () => {
-    if (sonando?.id === idea.id && !parlante.paused) return parlante.pause();
-    await cargar(control);
-    if (sonando === control) await parlante.play();
-  });
-  return fila;
-}
-function seguirQuieto(control) {
-  control.avanzar(parlante.currentTime / control.duracion);
-  control.dura.textContent = reloj(parlante.currentTime);
-}
-
 function bloqueImagen(idea) {
   const b = crear('button', 'ver'), img = crear('img');
   b.setAttribute('aria-label', idea.nombre || 'Ver imagen');
@@ -166,6 +80,10 @@ function bloque(idea) {
   li.append(idea.clase === 'audio' ? bloqueSonido(idea) : idea.clase === 'imagen' ? bloqueImagen(idea) : crear('div', 'cuerpo', idea.texto));
   const t = crear('time', '', cuando(idea.creada));
   t.dateTime = new Date(idea.creada).toISOString();
+  li.tabIndex = 0;
+  li.onclick = e => { if (!e.target.closest('.mas')) elegir(idea); };
+  li.onkeydown = e => { if (e.key === 'Enter' && e.target === li) elegir(idea); };
+  if (idea === elegida) li.classList.add('elegida');
   const mas = crear('button', 'mas', '⋯');
   mas.setAttribute('aria-label', 'Más opciones');
   mas.onclick = () => abrirMenu(mas, [
@@ -178,17 +96,17 @@ function bloque(idea) {
 const abajo = () => { cajon.scrollTop = cajon.scrollHeight; };
 function soltarImagenes(n) { for (const i of n.querySelectorAll('.ver img')) URL.revokeObjectURL(i.src); }
 function filtrar() {
-  const palabras = plano($('buscar').hidden ? '' : $('buscar').value).split(/\s+/).filter(Boolean);
+  const palabras = plano($('buscar').value).split(/\s+/).filter(Boolean);
   let hay = 0;
   for (const li of lista.children) {
     const i = ideas.find(x => x.id === li.dataset.id);
     const todo = plano([i.nombre, i.texto, i.notas, i.tipos.join(' '), CLASES[i.clase], cuando(i.creada)].join(' '));
-    li.hidden = !palabras.every(p => todo.includes(p));
+    li.hidden = !palabras.every(p => todo.includes(p)) || (tipoActivo !== null && !i.tipos.includes(tipoActivo));
     if (!li.hidden) hay++;
   }
   $('vacio').hidden = hay > 0;
   lista.hidden = !hay;
-  $('vacio').textContent = palabras.length ? 'nada con eso' : 'vacío';
+  $('vacio').textContent = palabras.length || tipoActivo !== null ? 'nada con eso' : 'vacío';
 }
 function agregar(idea) {
   ideas.push(idea);
@@ -197,38 +115,110 @@ function agregar(idea) {
   lista.insertBefore(bloque(idea), lista.children[n] || null);
   filtrar();
 }
+const filaDe = idea => [...lista.children].find(x => x.dataset.id === idea.id);
 function sacar(idea) {
-  if (sonando?.id === idea.id) soltarSonido();
-  const li = [...lista.children].find(x => x.dataset.id === idea.id);
+  soltar(idea.id);
+  const li = filaDe(idea);
+  if (elegida === idea) {
+    const visibles = [...lista.children].filter(x => !x.hidden), n = visibles.indexOf(li);
+    const otra = visibles[n + 1] || visibles[n - 1];
+    elegida = null;
+    elegir(ideas.find(x => x.id === otra?.dataset.id) || null);
+  }
   if (li) { soltarImagenes(li); li.remove(); }
   ideas = ideas.filter(x => x !== idea);
   filtrar();
 }
+/** Un solo camino para cambiar una idea, venga del menú o de la idea abierta. */
+async function guardar(idea, cambios) {
+  Object.assign(idea, cambios);
+  const li = filaDe(idea);
+  if (li) { soltarImagenes(li); li.replaceWith(bloque(idea)); }
+  filtrar();
+  if (cambios.tipos) pintarFiltros();
+  try { await cambiarIdea(idea.id, cambios); return true; } catch (_) { avisar(NO_GUARDO); return false; }
+}
 async function cambiar(idea, campo, titulo) {
   const v = await pedir(titulo, idea[campo]);
   if (v === null || v === idea[campo] || (campo === 'texto' && !v)) return;
-  try { await guardarIdea({ ...idea, [campo]: v }); } catch (_) { return avisar(NO_GUARDO); }
-  idea[campo] = v;
-  if (sonando?.id === idea.id) soltarSonido();
-  const li = [...lista.children].find(x => x.dataset.id === idea.id);
-  if (!li) return;
-  soltarImagenes(li);
-  li.replaceWith(bloque(idea));
-  filtrar();
+  await guardar(idea, { [campo]: v });
+  if (elegida === idea && ancha.matches) detalle.mostrar(idea);
 }
 async function borrar(idea) {
-  try { await guardarIdea({ ...idea, borrada: Date.now() }); } catch (_) { return avisar(NO_GUARDO); }
+  await detalle.vaciar();
+  try { await cambiarIdea(idea.id, { borrada: Date.now() }); } catch (_) { return avisar(NO_GUARDO); }
   sacar(idea);
   avisar('Borrada', 'deshacer', () => devolver(idea));
 }
 async function devolver(idea) {
+  try { await cambiarIdea(idea.id, { borrada: null }); } catch (_) { return avisar(NO_GUARDO); }
   idea.borrada = null;
-  try { await guardarIdea(idea); agregar(idea); } catch (_) { avisar(NO_GUARDO); }
+  agregar(idea);
+  elegir(idea);
 }
 function nueva(idea) {
-  if (!$('buscar').hidden) alternarBusqueda();
+  tipoActivo = null;
+  pintarFiltros();
+  cerrarBusqueda();
   agregar(idea);
+  elegir(idea);
   abajo();
+}
+
+// ---------- La idea abierta al lado (computador) ----------
+const detalle = crearDetalle($('detalle'), {
+  guardar, borrar, imagen: bloqueImagen, menu: abrirMenu, tipos: () => tipos,
+  async nuevoTipo() {
+    const t = (await pedir('nuevo tipo', ''))?.toLowerCase().replace(/\s+/g, ' ');
+    if (t && !tipos.includes(t)) await guardarTipos([...tipos, t]);
+    return t;
+  },
+  async editarTipos() {
+    const v = await pedir('tipos, uno por línea', tipos.join('\n'));
+    if (v !== null) await guardarTipos([...new Set(v.toLowerCase().split('\n').map(t => t.trim()).filter(Boolean))]);
+  },
+});
+function elegir(idea) {
+  if (!ancha.matches || idea === elegida) return;
+  elegida = idea;
+  for (const li of lista.children) li.classList.toggle('elegida', li.dataset.id === idea?.id);
+  soltarImagenes($('detalle'));
+  detalle.mostrar(idea);
+}
+function acomodar() {
+  if (ancha.matches) { const i = elegida || ideas.at(-1) || null; elegida = null; elegir(i); return; }
+  detalle.mostrar(null);
+  for (const li of lista.children) li.classList.remove('elegida');
+}
+ancha.addEventListener('change', acomodar);
+// Flechas: ordenar una tras otra sin soltar el teclado.
+addEventListener('keydown', e => {
+  if (!ancha.matches || !['ArrowUp', 'ArrowDown'].includes(e.key) || e.target.closest('input, textarea, dialog, .menu')) return;
+  const visibles = [...lista.children].filter(x => !x.hidden), n = visibles.findIndex(x => x.dataset.id === elegida?.id);
+  const li = visibles[n + (e.key === 'ArrowUp' ? -1 : 1)];
+  e.preventDefault();
+  if (!li) return;
+  elegir(ideas.find(x => x.id === li.dataset.id));
+  li.focus({ preventScroll: true });
+  li.scrollIntoView({ block: 'nearest' });
+});
+
+// ---------- Tipos ----------
+async function guardarTipos(nuevos) {
+  tipos = nuevos;
+  pintarFiltros();
+  try { await guardarAjuste('tipos', tipos); } catch (_) { avisar(NO_GUARDO); }
+}
+function pintarFiltros() {
+  // Un tipo que salió de la lista se sigue viendo mientras alguna idea lo tenga.
+  const todos = [...new Set([...tipos, ...ideas.flatMap(i => i.tipos)])];
+  if (tipoActivo !== null && !todos.includes(tipoActivo)) { tipoActivo = null; filtrar(); }
+  $('filtros').replaceChildren(...[null, ...todos].map(t => {
+    const b = crear('button', 'tipo' + (t === tipoActivo ? ' si' : ''), t ?? 'todo');
+    b.setAttribute('aria-pressed', t === tipoActivo);
+    b.onclick = () => { tipoActivo = t; pintarFiltros(); filtrar(); abajo(); };
+    return b;
+  }));
 }
 
 // ---------- Escribir ----------
@@ -270,7 +260,7 @@ function mostrarGrabando(si) {
 $('grabar').onclick = async () => {
   if (pidiendo || grabacion) return;
   pidiendo = true;
-  parlante.pause();
+  pausar();
   try {
     grabacion = await empezar({
       alAvanzar(picos, s) { viva.onda?.cambiar(picos); $('van').textContent = reloj(Math.floor(s)); },
@@ -320,40 +310,77 @@ async function achicar(archivo, lado = 2000) {
 $('foto').onclick = () => conDedo.matches
   ? abrirMenu($('foto'), [['cámara', () => $('camara').click()], ['galería', () => $('galeria').click()]])
   : $('galeria').click();
+const AUDIO = /\.(mp3|wav|m4a|aac|ogg|opus|flac|webm)$/i, IMAGEN = /\.(jpe?g|png|webp|gif|avif|bmp)$/i;
+/** Cuánto dura, sin abrirlo entero: uno muy largo llenaría la memoria, así que entra sin dibujo de onda. */
+const largo = archivo => new Promise(r => {
+  const a = new Audio(), u = URL.createObjectURL(archivo), fin = d => { URL.revokeObjectURL(u); r(isFinite(d) ? d : 0); };
+  a.preload = 'metadata';
+  a.onloadedmetadata = () => fin(a.duration);
+  a.onerror = () => fin(0);
+  a.src = u;
+});
+async function traer(archivos, conNombre) {
+  let ajenos = 0;
+  for (const a of archivos) {
+    const nombre = conNombre ? a.name.replace(/\.[^.]+$/, '') : '';
+    const clase = a.type.startsWith('image/') || IMAGEN.test(a.name) ? 'imagen' : a.type.startsWith('audio/') || AUDIO.test(a.name) ? 'audio' : null;
+    if (!clase) { ajenos++; continue; }
+    let datos = { nombre }, archivo = a;
+    if (clase === 'imagen') archivo = await achicar(a);
+    else try { const d = await largo(a); Object.assign(datos, d > 1800 ? { duracion: d, picos: [] } : await medir(a)); } catch (_) { avisar(`No pude abrir ${a.name}.`); continue; }
+    try { nueva(await crearIdea(clase, datos, archivo)); } catch (_) { avisar(NO_GUARDO); }
+  }
+  if (ajenos) avisar('Solo audios e imágenes.');
+}
 for (const id of ['camara', 'galeria']) $(id).onchange = async e => {
   const archivos = [...e.target.files];
   e.target.value = '';
-  for (const a of archivos) {
-    try { nueva(await crearIdea('imagen', {}, await achicar(a))); } catch (_) { avisar(NO_GUARDO); }
-  }
+  await traer(archivos, false);
 };
+const traeArchivos = e => e.dataTransfer?.types.includes('Files');
+addEventListener('dragover', e => { if (!traeArchivos(e)) return; e.preventDefault(); document.body.classList.add('soltando'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('soltando'); });
+addEventListener('drop', e => {
+  if (!traeArchivos(e)) return;
+  e.preventDefault();
+  document.body.classList.remove('soltando');
+  traer([...e.dataTransfer.files], true);
+});
 
 // ---------- Buscar ----------
+const buscando = () => document.body.classList.contains('buscando');
 function alternarBusqueda() {
-  const b = $('buscar'), abrir = b.hidden;
-  b.hidden = !abrir;
-  b.value = '';
+  const abrir = document.body.classList.toggle('buscando');
+  $('buscar').value = '';
   $('lupa').setAttribute('aria-expanded', abrir);
   $('lupa').setAttribute('aria-label', abrir ? 'Cerrar la búsqueda' : 'Buscar');
   $('lupa').innerHTML = abrir ? dibujo('M5 5l14 14M19 5L5 19') : '<svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg>';
   filtrar();
-  if (abrir) b.focus(); else abajo();
+  if (abrir) $('buscar').focus(); else abajo();
+}
+function cerrarBusqueda() {
+  if (buscando()) return alternarBusqueda();
+  $('buscar').value = '';
+  filtrar();
 }
 $('lupa').onclick = alternarBusqueda;
 $('buscar').addEventListener('input', filtrar);
-$('buscar').addEventListener('keydown', e => { if (e.key === 'Escape') alternarBusqueda(); });
+$('buscar').addEventListener('keydown', e => { if (e.key === 'Escape') cerrarBusqueda(); });
 
 // ---------- Abrir ----------
-window.anotarContexto = () => grabacion ? 'Cajón, grabando' : $('buscar').hidden ? 'Cajón' : `Cajón, buscando "${$('buscar').value}"`;
+window.anotarContexto = () => grabacion ? 'Cajón, grabando' : `Cajón${$('buscar').value ? `, buscando "${$('buscar').value}"` : ''}${tipoActivo ? `, filtro ${tipoActivo}` : ''}${elegida && ancha.matches ? `, abierta ${elegida.clase} ${elegida.id}` : ''}`;
 (async () => {
   try { texto.value = localStorage.getItem(BORRADOR) || ''; } catch (_) {}
   alEscribir();
   try {
     const rescatadas = await rescatar().catch(() => 0);
-    ideas = await leerIdeas();
+    await recuperarApartado().catch(() => {});
+    [ideas, tipos] = await Promise.all([leerIdeas(), leerAjuste('tipos', ['guitarra', 'armonía', 'melodía', 'letra'])]);
+    pintarFiltros();
     lista.replaceChildren(...ideas.map(bloque));
     filtrar();
     abajo();
+    acomodar();
     if (rescatadas) avisar('Recuperé una grabación que quedó a medias.');
   } catch (_) { avisar('No se pudo abrir el cajón. Cierra la app y ábrela de nuevo.'); }
   navigator.storage?.persist?.().catch(() => {});

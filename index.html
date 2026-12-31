@@ -15,7 +15,8 @@
 <body>
 <header id="cabecera">
   <h1>cajón<span class="cursor">_</span></h1>
-  <input id="buscar" type="search" aria-label="Buscar en el cajón" placeholder="buscar" autocomplete="off" hidden>
+  <input id="buscar" type="search" aria-label="Buscar en el cajón" placeholder="buscar" autocomplete="off">
+  <div id="filtros" role="group" aria-label="Filtrar por tipo"></div>
   <button id="lupa" class="icono" aria-label="Buscar" aria-expanded="false"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg></button>
 </header>
 <main id="cajon" aria-label="Ideas"><p id="vacio" hidden></p><ol id="ideas"></ol></main>
@@ -36,6 +37,7 @@
     <button id="listo" class="audio">guardar</button>
   </div>
 </footer>
+<aside id="detalle" aria-label="Idea abierta"></aside>
 <input id="camara" type="file" accept="image/*" capture="environment" hidden>
 <input id="galeria" type="file" accept="image/*" multiple hidden>
 <dialog id="visor" aria-label="Imagen"><img alt=""></dialog>

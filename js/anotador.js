@@ -20,7 +20,7 @@ function describir(el) {
   const nombre = corto(o.getAttribute('aria-label') || (/input|textarea|main|footer|header/.test(tag) ? '' : o.innerText), 60);
   const marca = o.id ? '#' + o.id : o.className ? '.' + String(o.className).trim().split(/\s+/)[0] : tag;
   const idea = o.closest('[data-id]');
-  return `${tipo}${nombre ? ` "${nombre}"` : ''} (${marca}${idea ? ` en idea ${idea.classList[1]} ${idea.dataset.id}` : ''})`;
+  return `${tipo}${nombre ? ` "${nombre}"` : ''} (${marca}${idea ? ` en idea ${idea.id === 'detalle' ? 'abierta' : idea.classList[1]} ${idea.dataset.id}` : ''})`;
 }
 function capturar(el) {
   const p = [];

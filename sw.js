@@ -1,7 +1,7 @@
 // Abrir sin señal. Al publicar un cambio se sube VERSION; si no, los aparatos siguen con la anterior.
-const VERSION = 'rehearsal-1761bdfcdd';
+const VERSION = 'rehearsal-bdb3ef6ed4';
 const LETRA = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap';
-const APP = ['./', 'estilo.css', 'manifest.webmanifest', 'iconos/192.png', 'iconos/512.png', 'js/cajon.js', 'js/datos.js', 'js/grabar.js', 'js/onda.js', 'js/anotador.js'];
+const APP = ['./', 'estilo.css', 'manifest.webmanifest', 'iconos/192.png', 'iconos/512.png', 'js/cajon.js', 'js/datos.js', 'js/grabar.js', 'js/onda.js', 'js/sonido.js', 'js/detalle.js', 'js/util.js', 'js/anotador.js'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
